@@ -296,7 +296,7 @@ function tryShoot(dt) {
   }
   player.cooldown = w.rate;
   if (player.ammo !== Infinity) player.ammo--;
-  const px = player.x + player.w / 2, py = player.y + player.h / 2;
+  const px = player.x + player.w / 2, py = player.y + player.h / 2 + 4;
   const ang = Math.atan2(mouse.y - py, mouse.x - px);
   for (let i = 0; i < w.pellets; i++) {
     const a = ang + (Math.random() - 0.5) * w.spread * 2;
@@ -713,15 +713,16 @@ function drawPlayer() {
   ctx.drawImage(IMGS.players, frame * 24, row * 24, 24, 24, -12, -12 - 2, 24, 24);
   ctx.restore();
 
-  // gun
+  // gun — anchored at hand height so it doesn't cover the face
   if (!p.dead) {
     const w = WEAPONS[p.weapon];
-    const ang = Math.atan2(mouse.y - cy, mouse.x - cx);
+    const gy = cy + 4;
+    const ang = Math.atan2(mouse.y - gy, mouse.x - cx);
     ctx.save();
-    ctx.translate(Math.round(cx), Math.round(cy));
+    ctx.translate(Math.round(cx), Math.round(gy));
     ctx.rotate(ang);
     if (Math.abs(ang) > Math.PI / 2) ctx.scale(1, -1);
-    ctx.drawImage(IMGS.weapons, w.tile[0] * 24, w.tile[1] * 24, 24, 24, -8 - p.gunRecoil, -12, 24, 24);
+    ctx.drawImage(IMGS.weapons, w.tile[0] * 24, w.tile[1] * 24, 24, 24, -4 - p.gunRecoil, -12, 24, 24);
     ctx.restore();
   }
 }
@@ -803,7 +804,7 @@ function drawTitle() {
   // character select
   drawTextC('CHOOSE YOUR FIGHTER', VIEW_W / 2, 136, 0.5);
   for (let i = 0; i < 4; i++) {
-    const x = VIEW_W / 2 - 88 + i * 48, y = 152;
+    const pt = PORTRAIT(i), x = pt.x, y = pt.y;
     if (i === charIdx) {
       ctx.fillStyle = 'rgba(255,220,140,0.25)';
       ctx.fillRect(x - 6, y - 6, 36, 36);
@@ -813,7 +814,7 @@ function drawTitle() {
     ctx.drawImage(IMGS.players, 0, i * 24, 24, 24, x, y, 24, 24);
   }
   drawTextC(CHAR_NAMES[charIdx], VIEW_W / 2, 194, 0.5);
-  drawTextC('A D TO SELECT', VIEW_W / 2, 210, 0.5);
+  drawTextC('CLICK OR A D TO SELECT', VIEW_W / 2, 210, 0.5);
   if (Math.floor(time * 2) % 2 === 0) drawTextC('CLICK TO START', VIEW_W / 2, 236, 0.75);
   drawTextC('HI ' + hiscore, VIEW_W / 2, 12, 0.5);
 }
@@ -829,9 +830,23 @@ function drawGameover() {
 }
 
 // ---------- title/gameover input ----------
-canvas.addEventListener('mousedown', () => {
-  if (state === 'title') { sfx('select', 0.5); startGame(); }
-  else if (state === 'gameover') { sfx('select', 0.5); state = 'title'; }
+const PORTRAIT = i => ({ x: VIEW_W / 2 - 88 + i * 48, y: 152 });
+canvas.addEventListener('mousedown', e => {
+  if (state === 'title') {
+    const r = canvas.getBoundingClientRect();
+    const mx = (e.clientX - r.left) / r.width * VIEW_W;
+    const my = (e.clientY - r.top) / r.height * VIEW_H;
+    for (let i = 0; i < 4; i++) {
+      const pt = PORTRAIT(i);
+      if (mx >= pt.x - 6 && mx <= pt.x + 30 && my >= pt.y - 6 && my <= pt.y + 30) {
+        charIdx = i;
+        localStorage.setItem('db_char', charIdx);
+        sfx('coin', 0.3);
+        return;
+      }
+    }
+    sfx('select', 0.5); startGame();
+  } else if (state === 'gameover') { sfx('select', 0.5); state = 'title'; }
 });
 addEventListener('keydown', e => {
   if (state !== 'title') return;
