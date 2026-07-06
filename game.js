@@ -186,6 +186,7 @@ function newPlayer() {
     vx: 0, vy: 0, onGround: false, dropT: 0, coyote: 0,
     hp: 6, maxHp: 6, invuln: 0, facing: 1,
     weapon: 'pistol', ammo: Infinity, cooldown: 0,
+    buffPower: 0, buffRapid: 0,
     anim: 0, animT: 0, dead: false, deadT: 0,
     gunRecoil: 0,
   };
@@ -286,7 +287,8 @@ function popup(x, y, str) { popups.push({ x, y, str, t: 0.9 }); }
 function tryShoot(dt) {
   const w = WEAPONS[player.weapon];
   player.cooldown -= dt;
-  const wantFire = w.auto ? mouse.down : mouse.clicked;
+  const rapid = player.buffRapid > 0, power = player.buffPower > 0;
+  const wantFire = (w.auto || rapid) ? mouse.down : mouse.clicked;
   if (!wantFire || player.cooldown > 0 || player.dead) return;
   if (player.ammo <= 0) {
     sfx('empty', 0.4);
@@ -294,7 +296,7 @@ function tryShoot(dt) {
     popup(player.x + 7, player.y - 8, 'PISTOL');
     return;
   }
-  player.cooldown = w.rate;
+  player.cooldown = w.rate * (rapid ? 0.55 : 1);
   if (player.ammo !== Infinity) player.ammo--;
   const px = player.x + player.w / 2, py = player.y + player.h / 2 + 4;
   const ang = Math.atan2(mouse.y - py, mouse.x - px);
@@ -303,8 +305,9 @@ function tryShoot(dt) {
     bullets.push({
       x: px + Math.cos(ang) * 13, y: py + Math.sin(ang) * 13 - 1,
       vx: Math.cos(a) * w.spd, vy: Math.sin(a) * w.spd,
-      dmg: w.dmg, t: 1.1, color: w.color, ray: !!w.ray,
-      pierce: w.pierce || 0, w: 4, h: 2,
+      dmg: w.dmg * (power ? 2 : 1), t: 1.1,
+      color: power ? '#ff8a5a' : w.color, ray: !!w.ray, power,
+      pierce: (w.pierce || 0) + (power ? 1 : 0), w: 4, h: 2,
     });
   }
   player.gunRecoil = 3;
@@ -376,6 +379,8 @@ function update(dt) {
     if (p.animT > 0.14) { p.animT = 0; p.anim = (p.anim + 1) % 2; }
     p.invuln -= dt;
     p.gunRecoil = Math.max(0, p.gunRecoil - dt * 20);
+    p.buffPower = Math.max(0, p.buffPower - dt);
+    p.buffRapid = Math.max(0, p.buffRapid - dt);
     tryShoot(dt);
   } else {
     p.deadT += dt;
@@ -482,6 +487,14 @@ function update(dt) {
         p.hp = Math.min(p.maxHp, p.hp + 2);
         sfx('heal', 0.5); popup(k.x + 8, k.y - 6, '+HP');
         burst(k.x + 8, k.y + 8, '#8ee6b0', 8);
+      } else if (k.kind === 'power') {
+        p.buffPower = 12;
+        sfx('coin', 0.5); popup(k.x + 8, k.y - 6, 'POWER UP');
+        burst(k.x + 8, k.y + 8, '#ff8a5a', 10);
+      } else if (k.kind === 'rapid') {
+        p.buffRapid = 12;
+        sfx('coin', 0.5); popup(k.x + 8, k.y - 6, 'RAPID FIRE');
+        burst(k.x + 8, k.y + 8, '#ffe97a', 10);
       } else {
         const w = WEAPONS[k.kind];
         player.weapon = k.kind; player.ammo = w.ammo;
@@ -529,7 +542,10 @@ function killEnemy(e) {
   } else {
     sfx('boomA', 0.3); shake = Math.max(shake, 1);
   }
-  if (Math.random() < 0.08) dropMed(e.x);
+  const r = Math.random();
+  if (r < 0.08) dropMed(e.x);
+  else if (wave >= 3 && r < 0.14) dropBuff('power', e.x);
+  else if (wave >= 3 && r < 0.20) dropBuff('rapid', e.x);
 }
 
 function dropCrate(x) {
@@ -539,6 +555,9 @@ function dropCrate(x) {
 }
 function dropMed(x) {
   pickups.push({ kind: 'med', x: Math.max(8, Math.min(VIEW_W - 24, x)), y: -18, w: 16, h: 16, vx: 0, vy: 0, t: 0 });
+}
+function dropBuff(kind, x) {
+  pickups.push({ kind, x: Math.max(8, Math.min(VIEW_W - 24, x)), y: -18, w: 16, h: 16, vx: 0, vy: 0, t: 0 });
 }
 
 function hurtPlayer(dmg, fromX) {
@@ -569,8 +588,21 @@ function render() {
   // pickups
   for (const k of pickups) {
     const bob = k.onGround ? Math.sin(time * 4 + k.x) * 1.5 : 0;
+    if (k.kind === 'power' || k.kind === 'rapid') {
+      // pulsing glow behind buff items
+      ctx.globalAlpha = 0.25 + Math.sin(time * 5 + k.x) * 0.1;
+      ctx.fillStyle = k.kind === 'power' ? '#ff8a5a' : '#ffe97a';
+      ctx.beginPath();
+      ctx.arc(k.x + 8, k.y + 8 + bob, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     if (k.kind === 'med') {
       tileDraw(IMGS.tiles, TILE, 6, 12, k.x, k.y + bob); // medkit box
+    } else if (k.kind === 'power') {
+      tileDraw(IMGS.iface, TILE, 4, 3, k.x, k.y + bob); // gold bullet icon
+    } else if (k.kind === 'rapid') {
+      ctx.drawImage(IMGS.weapons, 8 * 24, 0, 24, 24, k.x - 4, k.y + bob - 4, 24, 24); // magazine
     } else {
       tileDraw(IMGS.tiles, TILE, 2, 12, k.x, k.y + bob); // gold chest
     }
@@ -590,12 +622,13 @@ function render() {
   // bullets
   for (const b of bullets) {
     ctx.fillStyle = b.color;
-    const len = b.ray ? 5 : 4;
+    const len = b.power ? 6 : (b.ray ? 5 : 4);
+    const th = b.power ? 3 : 2;
     const ang = Math.atan2(b.vy, b.vx);
     ctx.save();
     ctx.translate(b.x, b.y); ctx.rotate(ang);
-    ctx.fillRect(-len, -1, len * 2, 2);
-    if (b.ray) { ctx.globalAlpha = 0.4; ctx.fillRect(-len - 2, -2, len * 2 + 4, 4); }
+    ctx.fillRect(-len, -th / 2, len * 2, th);
+    if (b.ray || b.power) { ctx.globalAlpha = 0.4; ctx.fillRect(-len - 2, -th / 2 - 1, len * 2 + 4, th + 2); }
     ctx.restore();
   }
 
@@ -765,6 +798,25 @@ function drawHUD() {
   ctx.drawImage(IMGS.weapons, w.tile[0] * 24, w.tile[1] * 24, 24, 24, 6, 17, 24, 24);
   tileDraw(IMGS.iface, TILE, 4, 3, 30, 21);
   drawText(p.ammo === Infinity ? '--' : String(p.ammo), 44, 21, 0.75);
+
+  // active buff timers
+  let by = 40;
+  const buffRow = (icon, frac, color) => {
+    ctx.fillStyle = 'rgba(34,26,50,0.75)';
+    ctx.fillRect(6, by, 52, 12);
+    icon();
+    ctx.fillStyle = '#463a5c';
+    ctx.fillRect(22, by + 4, 32, 4);
+    ctx.fillStyle = color;
+    ctx.fillRect(22, by + 4, 32 * frac, 4);
+    by += 15;
+  };
+  if (p.buffPower > 0) buffRow(
+    () => tileDraw(IMGS.iface, TILE, 4, 3, 5, by - 2),
+    p.buffPower / 12, '#ff8a5a');
+  if (p.buffRapid > 0) buffRow(
+    () => ctx.drawImage(IMGS.weapons, 8 * 24, 0, 24, 24, 1, by - 6, 24, 24),
+    p.buffRapid / 12, '#ffe97a');
 
   // score
   drawText('SCORE ' + score, VIEW_W - 6 - textW('SCORE ' + score, 0.75), 6, 0.75);
