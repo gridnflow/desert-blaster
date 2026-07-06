@@ -124,25 +124,79 @@ function mulberry(seed) {
   };
 }
 
-// ---------- level geometry ----------
-// one-way platforms: {x, y, w} (y = surface, w in px)
-const PLATFORMS = [
-  { x: 44,  y: 182, w: 96 },
-  { x: 340, y: 182, w: 96 },
-  { x: 192, y: 126, w: 96 },
+// ---------- level geometry: stages ----------
+// arena presets — one-way platforms {x, y, w}; jump reach is ~58px vertical
+const ARENAS = [
+  [ // 0 classic
+    { x: 44,  y: 182, w: 96 }, { x: 340, y: 182, w: 96 }, { x: 192, y: 126, w: 96 },
+  ],
+  [ // 1 steps
+    { x: 16,  y: 190, w: 80 }, { x: 128, y: 150, w: 80 },
+    { x: 240, y: 110, w: 80 }, { x: 368, y: 166, w: 96 },
+  ],
+  [ // 2 twin towers
+    { x: 60,  y: 186, w: 64 }, { x: 60,  y: 132, w: 64 },
+    { x: 356, y: 186, w: 64 }, { x: 356, y: 132, w: 64 }, { x: 192, y: 96, w: 96 },
+  ],
+  [ // 3 valley
+    { x: 0,   y: 158, w: 80 }, { x: 400, y: 158, w: 80 },
+    { x: 160, y: 190, w: 160 }, { x: 208, y: 120, w: 64 },
+  ],
+  [ // 4 bridge
+    { x: 96,  y: 166, w: 288 }, { x: 16, y: 110, w: 64 }, { x: 400, y: 110, w: 64 },
+  ],
+  [ // 5 scatter
+    { x: 32,  y: 192, w: 64 }, { x: 160, y: 168, w: 64 }, { x: 288, y: 192, w: 64 },
+    { x: 400, y: 160, w: 64 }, { x: 96,  y: 120, w: 64 }, { x: 224, y: 112, w: 64 },
+    { x: 352, y: 104, w: 64 },
+  ],
 ];
 
-// decor: [tileC, tileR] choices placed on ground
-const DECOR = (() => {
-  const rnd = mulberry(20260706);
-  const opts = [[9,3],[9,4],[8,2],[10,4],[11,4],[12,4],[8,3],[9,4],[8,2]];
-  const list = [];
-  for (let x = 8; x < VIEW_W - 16; x += 24 + Math.floor(rnd() * 40)) {
-    const o = opts[Math.floor(rnd() * opts.length)];
-    list.push({ c: o[0], r: o[1], x });
-  }
-  return list;
+// visual themes — ground/platform tiles (col,row in tiles.png) + palette
+const THEMES = [
+  { // sunset / green
+    gTop: [6, 0], gFill: [6, 1], plat: [[10, 0], [11, 0], [12, 0]],
+    sky: ['#3d2f63', '#8a5f8f', '#d9926f', '#e8b07a'],
+    dunes: ['#a5719b', '#c08579'], night: false,
+    decor: [[9,3],[9,4],[8,2],[10,4],[11,4],[12,4],[8,3],[9,4],[8,2],[13,2],[14,2]],
+  },
+  { // night / purple
+    gTop: [1, 0], gFill: [1, 1], plat: [[10, 0], [11, 0], [12, 0]],
+    sky: ['#141128', '#251d42', '#3d2f5e', '#4d3c70'],
+    dunes: ['#332a52', '#4a3a66'], night: true,
+    decor: [[3,2],[3,3],[4,3],[4,4],[10,4],[3,2],[12,4],[3,3],[4,4]],
+  },
+  { // dawn / grey
+    gTop: [11, 0], gFill: [11, 1], plat: [[3, 8], [4, 8], [5, 8]],
+    sky: ['#2e3550', '#5a6a8a', '#a8a0b0', '#d0c4b8'],
+    dunes: ['#6a6a8a', '#8a8098'], night: false,
+    decor: [[9,4],[10,4],[11,4],[12,4],[13,2],[14,2],[8,2],[12,4],[11,4]],
+  },
+];
+
+const STARS = (() => {
+  const rnd = mulberry(777);
+  return Array.from({ length: 70 }, () => ({ x: rnd() * VIEW_W, y: rnd() * 170, tw: rnd() * 6.28 }));
 })();
+
+let PLATFORMS = ARENAS[0];
+let DECOR = [];
+let stageIdx = 0;
+
+function setStage(i) {
+  stageIdx = i;
+  PLATFORMS = ARENAS[i % ARENAS.length];
+  const th = THEMES[i % THEMES.length];
+  // dense ground decor, re-seeded per stage
+  const rnd = mulberry(20260706 + i * 991);
+  DECOR = [];
+  for (let x = 4; x < VIEW_W - 16; x += 13 + Math.floor(rnd() * 26)) {
+    const o = th.decor[Math.floor(rnd() * th.decor.length)];
+    DECOR.push({ c: o[0], r: o[1], x });
+  }
+}
+setStage(0);
+function theme() { return THEMES[stageIdx % THEMES.length]; }
 
 // ---------- weapons ----------
 const WEAPONS = {
@@ -202,9 +256,13 @@ function startGame() {
 }
 
 // ---------- waves ----------
+let stageChanged = false;
 function nextWave() {
   wave++;
-  waveState = 'banner'; waveTimer = 2.0;
+  const s = Math.floor((wave - 1) / 3);
+  stageChanged = s !== stageIdx || wave === 1;
+  if (s !== stageIdx) setStage(s);
+  waveState = 'banner'; waveTimer = stageChanged && wave > 1 ? 2.6 : 2.0;
   spawnQueue = buildWave(wave);
   spawnTimer = 0.5;
   mouse.clicked = false;
@@ -680,21 +738,36 @@ function dim(a) {
 }
 
 function drawBackground() {
+  const th = theme();
   // sky
   const g = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-  g.addColorStop(0, '#3d2f63');
-  g.addColorStop(0.45, '#8a5f8f');
-  g.addColorStop(0.75, '#d9926f');
-  g.addColorStop(1, '#e8b07a');
+  g.addColorStop(0, th.sky[0]);
+  g.addColorStop(0.45, th.sky[1]);
+  g.addColorStop(0.75, th.sky[2]);
+  g.addColorStop(1, th.sky[3]);
   ctx.fillStyle = g;
   ctx.fillRect(-8, -8, VIEW_W + 16, VIEW_H + 16);
 
-  // sun (interface orange circle panel, rows 0-2 cols 0-2 = 48px)
-  ctx.drawImage(IMGS.iface, 0, 0, 48, 48, VIEW_W - 130, 34, 48, 48);
+  if (th.night) {
+    // stars + moon
+    for (const s of STARS) {
+      ctx.globalAlpha = 0.4 + Math.sin(time * 2 + s.tw) * 0.3;
+      ctx.fillStyle = '#e8e4ff';
+      ctx.fillRect(s.x, s.y, 1, 1);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#efeadf';
+    ctx.beginPath(); ctx.arc(VIEW_W - 106, 58, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = th.sky[0];
+    ctx.beginPath(); ctx.arc(VIEW_W - 113, 52, 14, 0, Math.PI * 2); ctx.fill();
+  } else {
+    // sun (interface orange circle panel, rows 0-2 cols 0-2 = 48px)
+    ctx.drawImage(IMGS.iface, 0, 0, 48, 48, VIEW_W - 130, 34, 48, 48);
+  }
 
   // far dunes
-  drawDunes('#a5719b', 0.75, 46, 190);
-  drawDunes('#c08579', 0.55, 30, 214);
+  drawDunes(th.dunes[0], 0.75, 46, 190);
+  drawDunes(th.dunes[1], 0.55, 30, 214);
 }
 
 function drawDunes(color, sc, amp, base) {
@@ -711,20 +784,21 @@ function drawDunes(color, sc, amp, base) {
 }
 
 function drawLevel(withPlatforms = true) {
+  const th = theme();
   // decor behind ground top
   for (const d of DECOR) tileDraw(IMGS.tiles, TILE, d.c, d.r, d.x, GROUND_Y - TILE);
-  // ground: green grass top row + green fill row
+  // ground: themed top row + fill row
   for (let x = 0; x < VIEW_W; x += TILE) {
-    tileDraw(IMGS.tiles, TILE, 6, 0, x, GROUND_Y);
-    tileDraw(IMGS.tiles, TILE, 6, 1, x, GROUND_Y + TILE);
+    tileDraw(IMGS.tiles, TILE, th.gTop[0], th.gTop[1], x, GROUND_Y);
+    tileDraw(IMGS.tiles, TILE, th.gFill[0], th.gFill[1], x, GROUND_Y + TILE);
   }
   if (!withPlatforms) return;
-  // platforms: grey stone slabs
+  // platforms: themed slabs
   for (const p of PLATFORMS) {
     const n = Math.round(p.w / TILE);
     for (let i = 0; i < n; i++) {
-      const c = i === 0 ? 10 : (i === n - 1 ? 12 : 11);
-      tileDraw(IMGS.tiles, TILE, c, 0, p.x + i * TILE, p.y);
+      const t = i === 0 ? th.plat[0] : (i === n - 1 ? th.plat[2] : th.plat[1]);
+      tileDraw(IMGS.tiles, TILE, t[0], t[1], p.x + i * TILE, p.y);
     }
   }
 }
@@ -841,6 +915,7 @@ function drawHUD() {
     ctx.globalAlpha = Math.max(0, a);
     drawTextC('WAVE ' + wave, VIEW_W / 2, 100, 1.5);
     if (wave === 1) drawTextC('WASD MOVE - MOUSE AIM - CLICK SHOOT', VIEW_W / 2, 132, 0.5);
+    else if (stageChanged) drawTextC('STAGE ' + (stageIdx + 1), VIEW_W / 2, 132, 0.75);
     ctx.globalAlpha = 1;
   }
   if (waveState === 'clear' && state === 'play') {
