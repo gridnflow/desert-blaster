@@ -1,60 +1,40 @@
 # Desert Blaster
 
-Kenney **Desert Shooter Pack**(CC0) 에셋으로 만든 브라우저 기반 2D 웨이브 서바이벌 런앤건 슈터.
-순수 JavaScript + Canvas 2D 구현 (외부 라이브러리 없음).
+A browser-based 2D wave-survival run-and-gun shooter, built in pure JavaScript and Canvas 2D with zero external libraries.
 
-## 빠른 시작
+## Why this idea
+
+I had Kenney's **Desert Shooter Pack** (CC0) sitting around and wanted a project that would put every piece of it to use: the character sprites, weapon icons, tile sheet, and sound effects. A single-screen arena shooter felt like the natural fit for that art style, and "endless waves of enemies" is a genre that's small enough to build solo but still has room for depth — weapon variety, buffs, combo scoring, rotating stage layouts — so it doubled as a sandbox for practicing game-loop and sprite-sheet fundamentals without reaching for a game engine.
+
+This was built in collaboration with Claude Code as a pairing partner. The repo's `DEVELOPMENT.md` is a handoff document I wrote specifically so a future developer — human or AI agent — could pick the project back up: it maps out the code, documents the asset-sheet coordinates I'd already reverse-engineered (so no one has to re-derive them), lists hard design rules to keep the single-file architecture from sprawling, and lays out a phased roadmap for what to build next.
+
+## How it works
+
+**Stack**: pure JavaScript + HTML5 Canvas 2D, no build step, no frameworks, no dependencies. Everything lives in two files: `index.html` (canvas + styling) and `game.js` (~1000 lines — asset loading, physics, AI, waves, rendering, HUD, all of it).
+
+**Rendering**: the game simulates at a fixed logical resolution of 480×270, then scales that up 2x to a 960×540 canvas via a single `ctx.setTransform`, with `image-rendering: pixelated` to keep the pixel-art crisp. Sprites are drawn at rounded integer coordinates to avoid sub-pixel blur.
+
+**Game loop**: a classic `requestAnimationFrame` loop drives a state machine (`title → play ⇄ pause → gameover → title`). Entities are plain objects in arrays — no classes — kept intentionally simple since the game's scope doesn't need inheritance.
+
+**Core systems**:
+- **Physics** — gravity plus one-way platforms (press down + jump to drop through).
+- **Weapons** — pistol (infinite ammo) plus SMG, shotgun, piercing rifle, and ray gun picked up from crates; weapons revert to the pistol when ammo runs out.
+- **Enemies** — four types (ground crawler, jumping hopper, flying moth, tanky brute that always drops a weapon crate) with difficulty scaling across endless waves.
+- **Power-ups** — from wave 3 onward, kills can drop temporary (12s) buffs: POWER (2x damage, +1 pierce) and RAPID (roughly 2x fire rate, auto-fire on every weapon).
+- **Combo scoring** — chaining kills within a 2-second window multiplies score up to 8x.
+- **Stage variety** — every 3 waves rotates through 6 arena layouts crossed with 3 visual themes (sunset/night/dawn), so the game doesn't visually repeat for a while.
+- **Persistence** — high score and selected character are saved to `localStorage`.
+- **Audio** — a small rotating pool of `<audio>` elements per sound effect, using AAC/m4a (not ogg) for Safari compatibility.
+
+Debug URL params exist for testing: `?demo` runs a bot that auto-plays, `?autostart` skips the title screen, and `&sim=N` fast-forwards N simulation frames right after load (handy for automated screenshot tests).
+
+## Running it
 
 ```bash
 cd desert-blaster
 python3 -m http.server 8000
 ```
 
-브라우저에서 `http://localhost:8000` 접속. (`index.html` 더블클릭으로도 동작)
+Then open `http://localhost:8000` (double-clicking `index.html` directly also works).
 
-## 게임 플레이
-
-### 조작
-| 입력 | 동작 |
-|---|---|
-| A / D (← →) | 이동 |
-| Space / W / ↑ | 점프 |
-| S + 점프 | 플랫폼 아래로 내려가기 |
-| 마우스 | 조준 |
-| 클릭 (홀드) | 사격 (자동화기는 홀드) |
-| P / Esc | 일시정지 |
-| M | 음소거 |
-
-### 규칙
-- 웨이브마다 적이 몰려온다. 전부 처치하면 다음 웨이브 — 끝없이 이어지는 서바이벌.
-- **적**: 애벌레(지상), 병아리(점프), 나방(비행), 브루트(탱커, 처치 시 무기 상자 확정 드롭).
-- **무기**: 기본 피스톨(무한) → 상자에서 SMG / 샷건 / 라이플(관통) / 레이건 획득. 탄약 소진 시 피스톨로 복귀.
-- **상자**: 웨이브 클리어 시, 그리고 브루트 처치 시 하늘에서 떨어진다. 메디킷(HP+2)도 가끔 드롭.
-- **파워업** (웨이브 3부터 적 처치 시 드롭, 12초 지속, HUD에 남은 시간 표시):
-  - **POWER** (금색 총알): 총알 데미지 2배 + 관통 +1, 굵은 탄환
-  - **RAPID** (탄창): 발사 속도 ~2배, 모든 무기 자동연사화
-- **콤보**: 2초 안에 연속 처치하면 점수 배율 최대 x8.
-- **스테이지**: 3웨이브마다 새 스테이지 — 아레나 배치 6종(클래식/계단/트윈타워/계곡/브리지/스캐터) × 테마 3종(석양/밤/새벽)이 로테이션. 밤에는 별과 달이 뜬다.
-- 시작 HP 6, 접촉 피해. 최고 점수는 localStorage에 저장.
-- 타이틀에서 A/D로 캐릭터 4종(여우/곰/쥐/토끼) 선택.
-
-### 디버그 URL 파라미터
-- `?demo` — 봇이 자동 플레이하는 데모 모드
-- `?autostart` — 타이틀 건너뛰고 바로 시작
-- `&sim=N` — 로드 직후 N 프레임(1/60초)을 즉시 시뮬레이션 (스크린샷 테스트용)
-
-## 구조
-
-```
-desert-blaster/
-├── index.html      # 캔버스 + 스타일
-├── game.js         # 게임 전체 (에셋 로더, 물리, AI, 웨이브, 렌더링, HUD)
-└── assets/
-    ├── players.png / enemies.png / weapons.png   # 24px 스프라이트 시트
-    ├── tiles.png / interface.png                 # 16px 타일·UI·스프라이트 폰트
-    └── sounds/*.m4a                              # 효과음 (ogg → m4a 변환, Safari 호환)
-```
-
-- 논리 해상도 480×270을 2배 스케일링(960×540), `image-rendering: pixelated`.
-- HUD 텍스트는 interface 시트의 스프라이트 폰트로 렌더링.
-- 원본 에셋: `../kenney_desert-shooter-pack_1.0/` (CC0 — https://kenney.nl)
+**Controls**: A/D or arrow keys to move, Space/W/Up to jump, mouse to aim, click-and-hold to fire, P/Esc to pause, M to mute.
